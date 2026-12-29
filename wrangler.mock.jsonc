@@ -3,14 +3,49 @@
   "name": "cf-ai-incident-scribe",
   "main": "test/mock-worker.ts",
   "compatibility_date": "2026-12-01",
-  "compatibility_flags": ["nodejs_compat"],
-  "assets": { "directory": "./public" },
-  "durable_objects": {
-    "bindings": [{ "name": "IncidentAgent", "class_name": "IncidentAgent" }]
-  },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["IncidentAgent"] }],
-  "workflows": [
-    { "name": "postmortem-workflow", "binding": "POSTMORTEM_WORKFLOW", "class_name": "PostmortemWorkflow" }
+  "compatibility_flags": [
+    "nodejs_compat"
   ],
-  "observability": { "enabled": true }
+  "assets": {
+    "directory": "./public"
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "IncidentAgent",
+        "class_name": "IncidentAgent"
+      },
+      {
+        "name": "REGISTRY",
+        "class_name": "IncidentRegistry"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "IncidentAgent"
+      ]
+    },
+    {
+      "tag": "v2",
+      "new_sqlite_classes": [
+        "IncidentRegistry"
+      ]
+    }
+  ],
+  "workflows": [
+    {
+      "name": "postmortem-workflow",
+      "binding": "POSTMORTEM_WORKFLOW",
+      "class_name": "PostmortemWorkflow"
+    }
+  ],
+  "observability": {
+    "enabled": true
+  },
+  "vars": {
+    "MIN_SIMILARITY": "0.2"
+  }
 }

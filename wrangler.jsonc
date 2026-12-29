@@ -19,6 +19,10 @@
         "class_name": "IncidentAgent"
       },
       {
+        "name": "DictationAgent",
+        "class_name": "DictationAgent"
+      },
+      {
         "name": "REGISTRY",
         "class_name": "IncidentRegistry"
       }
@@ -36,6 +40,12 @@
       "new_sqlite_classes": [
         "IncidentRegistry"
       ]
+    },
+    {
+      "tag": "v3",
+      "new_sqlite_classes": [
+        "DictationAgent"
+      ]
     }
   ],
   "workflows": [
@@ -50,5 +60,9 @@
   },
   "vars": {
     "MIN_SIMILARITY": "0.6"
+  },
+  "build": {
+    "command": "npm run build:client",
+    "watch_dir": "client"
   }
 }

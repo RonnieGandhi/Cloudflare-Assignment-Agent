@@ -1,11 +1,20 @@
-import { Agent, type Connection, type WSMessage } from "agents";
+import {
+  Agent,
+  type Connection,
+  type ConnectionContext,
+  type FiberRecoveryContext,
+  type WSMessage
+} from "agents";
 import { completeJson, completeText, readTokens, streamCompletion, type ChatMessage } from "../ai/llm";
 import { copilotPrompt, data, extractionPrompt, SUMMARY_PROMPT } from "../ai/prompts";
 import { extractionSchema } from "../ai/schemas";
-import { registry, type Match } from "../registry";
-import { formatTimeline, mergeEvents } from "../shared/timeline";
+import { alertEvent, alertSeverity, type Alert } from "../integrations/alerts";
+import { registry, type Match } from "../registry/incident-registry";
+import { escalate, fromMessage } from "../shared/severity";
+import { appendAlertEvent, formatTimeline, mergeEvents } from "../shared/timeline";
 import {
   MAX_REVISIONS,
+  type IncidentSnapshot,
   type IncidentState,
   type PostmortemParams,
   type Report,
@@ -45,6 +54,12 @@ export class IncidentAgent extends Agent<Env, IncidentState> {
     if (source !== "server") throw new Error("State is read-only");
   }
 
+  // A share link may only ever remove rights, so the query parameter is safe to trust here.
+  // The Worker has already verified the token for visitors who are not signed in.
+  shouldConnectionBeReadonly(_connection: Connection, ctx: ConnectionContext) {
+    return new URL(ctx.request.url).searchParams.has("view");
+  }
+
   onConnect(connection: Connection) {
     connection.send(JSON.stringify({ type: "history", messages: this.memory.latest(100) }));
   }
@@ -52,6 +67,7 @@ export class IncidentAgent extends Agent<Env, IncidentState> {
   async onMessage(connection: Connection, raw: WSMessage) {
     if (typeof raw !== "string") return;
     try {
+      if (this.isConnectionReadonly(connection)) throw new Error("This is a read-only link.");
       const parsed = clientMessageSchema.safeParse(JSON.parse(raw));
       if (!parsed.success) throw new Error(parsed.error.issues[0]?.message ?? "Invalid message");
       await this.dispatch(parsed.data);
@@ -93,9 +109,30 @@ export class IncidentAgent extends Agent<Env, IncidentState> {
   }
 
   private async chat(text: string) {
-    this.memory.add("user", text);
+    const messageId = this.memory.add("user", text);
     this.broadcast(JSON.stringify({ type: "user", content: text }));
+    // A fiber is recorded in SQLite: if the object restarts mid-reply, onFiberRecovered runs.
+    await this.runFiber("reply", async (fiber) => {
+      fiber.stash({ messageId });
+      await this.answer(text);
+    });
+  }
 
+  async onFiberRecovered(fiber: FiberRecoveryContext) {
+    if (fiber.name !== "reply") return;
+    const { messageId } = (fiber.snapshot ?? {}) as { messageId?: number };
+    if (messageId) await this.queue("resumeReply", messageId);
+  }
+
+  /** Queue callback: finishes a reply that a restart interrupted. */
+  async resumeReply(messageId: number) {
+    await this.serialize(async () => {
+      const text = this.memory.unanswered(messageId);
+      if (text) await this.answer(text);
+    });
+  }
+
+  private async answer(text: string) {
     // Extraction, recall and compaction are enhancements: none of them may block the reply.
     await this.bestEffort("extraction", () => this.extract(text));
     const related = (await this.bestEffort("recall", () => this.recall(text))) ?? [];
@@ -142,7 +179,7 @@ export class IncidentAgent extends Agent<Env, IncidentState> {
     this.setState({
       ...this.state,
       title: this.state.title || facts.title || "",
-      severity: facts.severity && facts.severity !== "unknown" ? facts.severity : this.state.severity,
+      severity: fromMessage(this.state.severity, facts.severity, text),
       timeline: mergeEvents(this.state.timeline, facts.events)
     });
   }
@@ -204,6 +241,56 @@ export class IncidentAgent extends Agent<Env, IncidentState> {
     await this.bestEffort("registry sync", async () => {
       await registry(this.env).upsertIncident({ id: this.name, title, severity, status });
     });
+  }
+
+  /** RPC from the webhook. The queue persists the alert and retries processing. */
+  async queueAlert(alert: Alert) {
+    await this.queue("processAlert", alert, { retry: { maxAttempts: 5 } });
+  }
+
+  /** Queue callback. Safe to run twice: a repeated event is detected and ignored. */
+  async processAlert(alert: Alert) {
+    await this.serialize(async () => {
+      const timeline = appendAlertEvent(this.state.timeline, alertEvent(alert));
+      if (timeline === this.state.timeline) return;
+      this.setState({
+        ...this.state,
+        timeline,
+        title: this.state.title || alert.title,
+        // Alerts may raise severity but never lower what a person or an earlier alert set.
+        severity: escalate(this.state.severity, alertSeverity(alert.severity))
+      });
+      // Recovery is reported, not acted on: a person decides when the impact is over.
+      const content =
+        alert.status === "firing"
+          ? `Alert firing: ${alert.title}. What impact are you seeing?`
+          : `Alert recovered: ${alert.title}. Confirm the impact is over, then mark the incident resolved.`;
+      this.memory.add("assistant", content);
+      this.broadcast(JSON.stringify({ type: "assistant", content }));
+      await this.bestEffort("recall", () => this.recall(`${alert.title} ${alert.description ?? ""}`));
+      await this.scheduleCheckIn();
+      await this.syncRegistry();
+    });
+  }
+
+  private record(event: { time: string; description: string }) {
+    const timeline = mergeEvents(this.state.timeline, [event]);
+    if (timeline.at(-1)?.id === this.state.timeline.at(-1)?.id) return false;
+    this.setState({ ...this.state, timeline });
+    return true;
+  }
+
+  /** RPC from the MCP server. */
+  async addEvent(event: { time: string; description: string }) {
+    if (this.state.status !== "open" || !this.record(event)) return false;
+    await this.syncRegistry();
+    return true;
+  }
+
+  /** RPC from the MCP server. Drafts are left out until a person approves them. */
+  snapshot(): IncidentSnapshot {
+    const { title, severity, status, timeline, report } = this.state;
+    return { title, severity, status, timeline, postmortem: report.status === "published" ? report.markdown : null };
   }
 
   private async startPostmortem() {

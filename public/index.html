@@ -11,6 +11,7 @@
   <header>
     <h1>Incident Scribe</h1>
     <span id="status" role="status">Connecting</span>
+    <button id="share">Share read-only link</button>
     <button id="new">New incident</button>
     <button id="reset">Clear this incident</button>
   </header>
@@ -22,6 +23,7 @@
     <section class="chat">
       <div id="messages" aria-live="polite"></div>
       <p id="thinking" hidden>Thinking…</p>
+      <p id="notice" role="status"></p>
       <p id="error" role="alert"></p>
       <form id="form">
         <textarea id="input" rows="3" maxlength="4000" aria-label="Message"

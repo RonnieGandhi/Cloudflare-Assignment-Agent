@@ -19,7 +19,10 @@ aside { border-left: 1px solid #8884; padding: 1rem; overflow-y: auto; }
 #warnings { color: #c60; }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 #error, #login-error { color: #d33; min-height: 1.2em; margin: .25rem 0; }
-#thinking { margin: 0; opacity: .7; }
+#thinking, #notice { margin: 0; opacity: .7; overflow-wrap: anywhere; }
+body.readonly :is(nav, #form, #share, #new, #reset, #resolve, #generate, #review, #timeline button) { display: none; }
+body.readonly main { grid-template-columns: 3fr 2fr; }
+@media (max-width: 900px) { body.readonly main { grid-template-columns: 1fr; } }
 @media (max-width: 900px) {
   body { height: auto; }
   main { grid-template-columns: 1fr; }

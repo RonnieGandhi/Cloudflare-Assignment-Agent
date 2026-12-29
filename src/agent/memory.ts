@@ -32,7 +32,15 @@ export class ConversationMemory {
   }
 
   add(role: StoredMessage["role"], content: string) {
-    this.sql`INSERT INTO messages (role, content) VALUES (${role}, ${content})`;
+    const [row] = this.sql<{ id: number }>`
+      INSERT INTO messages (role, content) VALUES (${role}, ${content}) RETURNING id`;
+    return row.id;
+  }
+
+  /** The user message still waiting for a reply, if `id` is the latest message. */
+  unanswered(id: number) {
+    const [last] = this.latest(1);
+    return last?.id === id && last.role === "user" ? last.content : null;
   }
 
   /** Latest messages in chronological order, for display. */

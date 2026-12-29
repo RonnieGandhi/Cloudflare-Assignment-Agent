@@ -39,6 +39,10 @@ export type IncidentSummary = {
   updatedAt: number;
 };
 
+export type IncidentSnapshot = Pick<IncidentState, "title" | "severity" | "status" | "timeline"> & {
+  postmortem: string | null;
+};
+
 export type ReviewDecision = { decision: "approve" | "reject" | "revise"; feedback?: string };
 
 export type PostmortemParams = {

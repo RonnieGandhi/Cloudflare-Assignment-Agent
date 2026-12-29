@@ -2,24 +2,52 @@
 
 ```mermaid
 flowchart LR
-  B[Browser<br/>chat + voice] <-->|WebSocket| W[Worker<br/>origin + auth checks]
-  W <--> A[IncidentAgent<br/>Durable Object, one per incident]
-  A <-->|search, upsert| R[IncidentRegistry<br/>Durable Object, shared]
+  B[Browser<br/>chat + voice] <-->|WebSocket| W[Worker<br/>auth checks and routing]
+  M[Monitoring] -->|signed webhook| W
+  C[MCP client] <-->|bearer token| W
+  V[Stakeholder] -->|read-only link| W
+  W <--> A[IncidentAgent<br/>one per incident]
+  W <-->|audio, transcripts| D[DictationAgent]
+  W <-->|route alerts, list, search| R[IncidentRegistry<br/>shared]
+  A <-->|search, upsert| R
   A -->|start, review events| F[PostmortemWorkflow]
   F -->|progress, drafts| A
   F -->|context, publish to index| R
   A --> AI[Workers AI]
   F --> AI
   R --> AI
+  D --> AI
 ```
+
+## One alert
+
+```mermaid
+sequenceDiagram
+  participant M as Monitoring
+  participant W as Worker
+  participant R as IncidentRegistry
+  participant A as IncidentAgent
+  M->>W: POST /webhooks/alerts (signed)
+  W->>W: verify signature and timestamp
+  W->>R: routeAlert(delivery ID, alert key)
+  R-->>W: incident ID, duplicate or ignore
+  W->>A: queueAlert
+  A-->>W: persisted in the agent's queue
+  W->>R: confirmDelivery
+  W-->>M: 202 Accepted
+  A->>A: processAlert: timeline, severity, recall, check-in
+```
+
+The delivery is recorded only after the agent has queued it, so a failure in between is retried by the
+sender. Processing the same alert twice adds nothing.
 
 ## One chat turn
 
-1. The message is validated, rate limited and queued, so turns never interleave.
+1. The message is validated, rate limited and queued, so turns never interleave. The reply runs as a fiber, so it is resumed if the object restarts.
 2. Llama 3.3 extracts new facts in JSON mode. They are validated, deduplicated and merged into the timeline.
 3. The message is embedded and matched against runbooks and published postmortems.
 4. The reply is streamed, using the timeline, rolling summary, related documents and recent turns within a character budget.
-5. If more than 24 turns are unsummarised, older ones are folded into the summary.
+5. If more than 24 messages are unsummarised, all but the latest 12 are folded into the summary.
 6. A check-in alarm is pushed back (SEV1: 15 minutes, SEV2: 30 minutes).
 
 ## Memory

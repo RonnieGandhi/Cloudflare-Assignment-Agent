@@ -1,4 +1,7 @@
+import { hmacHex, hmacVerify } from "./integrations/alerts";
+
 const COOKIE = "scribe_key";
+const VIEW_TTL_MS = 24 * 60 * 60 * 1000;
 
 async function sha256(value: string) {
   const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
@@ -27,6 +30,25 @@ export async function isAuthorized(request: Request, env: Env) {
     .find((c) => c.startsWith(`${COOKIE}=`))
     ?.slice(COOKIE.length + 1);
   return !!cookie && safeEqual(cookie, await sha256(env.ACCESS_KEY));
+}
+
+/** Bearer form of the access key, for API clients such as MCP that cannot hold a cookie. */
+export async function hasBearer(request: Request, env: Env) {
+  if (!env.ACCESS_KEY) return true;
+  const token = request.headers.get("Authorization")?.match(/^Bearer (.+)$/)?.[1];
+  return !!token && safeEqual(await sha256(token), await sha256(env.ACCESS_KEY));
+}
+
+/** Read-only access to one incident, valid for a day. Changing the access key revokes all links. */
+export async function createViewToken(key: string, incidentId: string, now = Date.now()) {
+  const expires = now + VIEW_TTL_MS;
+  return { token: `${expires}.${await hmacHex(key, `view:${incidentId}:${expires}`)}`, expires };
+}
+
+export async function verifyViewToken(key: string, incidentId: string, token: string, now = Date.now()) {
+  const [expires, signature] = token.split(".");
+  if (!(Number(expires) > now) || !signature) return false;
+  return hmacVerify(key, `view:${incidentId}:${expires}`, signature);
 }
 
 export async function login(request: Request, env: Env) {

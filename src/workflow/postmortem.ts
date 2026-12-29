@@ -3,7 +3,7 @@ import type { IncidentAgent } from "../agent/incident-agent";
 import { completeJson, completeText } from "../ai/llm";
 import { data, GROUNDING_PROMPT, REVISION_PROMPT, SECTION_PROMPTS } from "../ai/prompts";
 import { draftSchema, groundingSchema, type Draft } from "../ai/schemas";
-import { registry, type Match } from "../registry";
+import { registry, type Match } from "../registry/incident-registry";
 import { MAX_REVISIONS, type PostmortemParams, type ReviewDecision } from "../shared/types";
 import { renderPostmortem } from "./render";
 

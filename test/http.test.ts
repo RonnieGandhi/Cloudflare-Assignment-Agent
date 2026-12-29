@@ -1,9 +1,10 @@
 import { env } from "cloudflare:workers";
+import { createExecutionContext } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import worker from "./mock-worker";
+import worker from "../mocks/worker";
 
 const call = (path: string, init: RequestInit = {}, key?: string) =>
-  worker.fetch(new Request(`http://x${path}`, init), { ...env, ACCESS_KEY: key } as Env);
+  worker.fetch(new Request(`http://x${path}`, init), { ...env, ACCESS_KEY: key } as Env, createExecutionContext());
 
 describe("HTTP surface", () => {
   it("is open when no access key is configured", async () => {
@@ -28,5 +29,6 @@ describe("HTTP surface", () => {
     expect((await call("/api/incidents", { headers: { Origin: "http://evil.example" } })).status).toBe(403);
     expect((await call("/agents/incident-registry/global")).status).toBe(404);
     expect((await call("/agents/incident-agent/a")).status).toBe(404);
+    expect((await call("/agents/postmortem-workflow/abc")).status).toBe(404);
   });
 });

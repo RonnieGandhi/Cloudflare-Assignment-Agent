@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 import { fitToBudget } from "../src/agent/memory";
 import { readTokens } from "../src/ai/llm";
 import { data } from "../src/ai/prompts";
-import { isSameOrigin } from "../src/auth";
-import { cosine } from "../src/registry";
-import { mergeEvents } from "../src/shared/timeline";
+import { createViewToken, isSameOrigin, verifyViewToken } from "../src/auth";
+import { alertEvent, alertSeverity } from "../src/integrations/alerts";
+import { escalate, fromMessage } from "../src/shared/severity";
+import { cosine } from "../src/registry/incident-registry";
+import { appendAlertEvent, mergeEvents } from "../src/shared/timeline";
 import { renderPostmortem } from "../src/workflow/render";
 
 const stream = (chunks: string[]) =>
@@ -88,5 +90,49 @@ describe("renderPostmortem", () => {
       { summary: "s", rootCause: "r", actionItems: "a" }
     );
     expect(out).toContain("## Timeline\n- 14:02: broke");
+  });
+});
+
+describe("alerts", () => {
+  const alert = { id: "1", alertKey: "k", status: "firing" as const, severity: "critical" as const, title: "Down" };
+
+  it("only ever raises severity", () => {
+    expect(escalate("unknown", alertSeverity("info"))).toBe("SEV3");
+    expect(escalate("SEV3", alertSeverity("critical"))).toBe("SEV1");
+    expect(escalate("SEV1", alertSeverity("info"))).toBe("SEV1");
+  });
+
+  it("lowers severity from chat only when the level is named", () => {
+    expect(fromMessage("SEV1", "SEV2", "errors are still rising")).toBe("SEV1");
+    expect(fromMessage("SEV1", "SEV3", "downgrading this to sev3")).toBe("SEV3");
+    expect(fromMessage("SEV3", "SEV1", "everything is down")).toBe("SEV1");
+    expect(fromMessage("SEV2", "unknown", "SEV1?")).toBe("SEV2");
+  });
+
+  it("describes the alert as a timeline event", () => {
+    expect(alertEvent({ ...alert, startsAt: "2026-12-29T14:02:00+05:30" })).toEqual({
+      time: "08:32 UTC",
+      description: "[alert firing, critical] Down"
+    });
+  });
+
+  it("records changes but not repeats", () => {
+    const at = (description: string) => ({ time: "10:00 UTC", description });
+    let timeline = appendAlertEvent([], at("[alert firing, warning] A"));
+    expect(appendAlertEvent(timeline, at("[alert firing, warning] A"))).toBe(timeline);
+    timeline = appendAlertEvent(timeline, at("[alert resolved, info] A"));
+    timeline = appendAlertEvent(timeline, at("[alert firing, warning] A"));
+    expect(timeline).toHaveLength(3);
+  });
+});
+
+describe("share tokens", () => {
+  it("are bound to one incident, one key and a day", async () => {
+    const { token } = await createViewToken("key", "abc", 1000);
+    expect(await verifyViewToken("key", "abc", token, 2000)).toBe(true);
+    expect(await verifyViewToken("key", "abd", token, 2000)).toBe(false);
+    expect(await verifyViewToken("other", "abc", token, 2000)).toBe(false);
+    expect(await verifyViewToken("key", "abc", token, 1000 + 25 * 3600_000)).toBe(false);
+    expect(await verifyViewToken("key", "abc", "9999999999999.zz", 2000)).toBe(false);
   });
 });

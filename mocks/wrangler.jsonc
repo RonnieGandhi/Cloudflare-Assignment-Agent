@@ -1,19 +1,23 @@
 {
-  "$schema": "node_modules/wrangler/config-schema.json",
+  "$schema": "../node_modules/wrangler/config-schema.json",
   "name": "cf-ai-incident-scribe",
-  "main": "test/mock-worker.ts",
+  "main": "worker.ts",
   "compatibility_date": "2026-12-01",
   "compatibility_flags": [
     "nodejs_compat"
   ],
   "assets": {
-    "directory": "./public"
+    "directory": "../public"
   },
   "durable_objects": {
     "bindings": [
       {
         "name": "IncidentAgent",
         "class_name": "IncidentAgent"
+      },
+      {
+        "name": "DictationAgent",
+        "class_name": "DictationAgent"
       },
       {
         "name": "REGISTRY",
@@ -33,6 +37,12 @@
       "new_sqlite_classes": [
         "IncidentRegistry"
       ]
+    },
+    {
+      "tag": "v3",
+      "new_sqlite_classes": [
+        "DictationAgent"
+      ]
     }
   ],
   "workflows": [
@@ -46,6 +56,11 @@
     "enabled": true
   },
   "vars": {
-    "MIN_SIMILARITY": "0.2"
+    "MIN_SIMILARITY": "0.2",
+    "WEBHOOK_SECRET": "local-mock-secret"
+  },
+  "build": {
+    "command": "npm run build:client",
+    "watch_dir": "../client"
   }
 }

@@ -3,6 +3,9 @@ const $ = (id) => document.getElementById(id);
 // The incident ID lives in the URL hash, so reloading or sharing the link resumes it.
 if (!location.hash) history.replaceState(null, "", `#${crypto.randomUUID()}`);
 const incidentId = location.hash.slice(1);
+// Present on shared links: the server treats the connection as read-only.
+const viewToken = new URLSearchParams(location.search).get("view");
+document.body.classList.toggle("readonly", !!viewToken);
 
 let socket;
 let pending = null;
@@ -50,6 +53,7 @@ function renderState(next) {
 let refreshTimer = null;
 // Throttled, not debounced: a steady stream of updates must not postpone the refresh.
 function refreshIncidents() {
+  if (viewToken) return;
   refreshTimer ??= setTimeout(async () => {
     refreshTimer = null;
     const response = await fetch("/api/incidents");
@@ -102,9 +106,10 @@ const handlers = {
 
 function connect() {
   const scheme = location.protocol === "https:" ? "wss" : "ws";
-  socket = new WebSocket(`${scheme}://${location.host}/agents/incident-agent/${encodeURIComponent(incidentId)}`);
+  const query = viewToken ? `?view=${encodeURIComponent(viewToken)}` : "";
+  socket = new WebSocket(`${scheme}://${location.host}/agents/incident-agent/${encodeURIComponent(incidentId)}${query}`);
   socket.onopen = () => {
-    $("status").textContent = "Connected";
+    $("status").textContent = viewToken ? "Watching (read-only)" : "Connected";
     refreshIncidents();
   };
   socket.onclose = () => {
@@ -151,6 +156,14 @@ $("revise").onclick = () => {
 $("resolve").onclick = () => send({ type: "set_status", status: state?.status === "open" ? "resolved" : "open" });
 $("reset").onclick = () => confirm("Delete this incident's memory?") && send({ type: "reset" });
 $("new").onclick = () => (location.hash = crypto.randomUUID());
+$("share").onclick = async () => {
+  $("error").textContent = "";
+  const response = await fetch(`/api/incidents/${encodeURIComponent(incidentId)}/share`, { method: "POST" });
+  if (!response.ok) return ($("error").textContent = await response.text());
+  const link = new URL((await response.json()).path, location.origin).href;
+  $("notice").textContent = `Read-only for 24 hours: ${link}`;
+  navigator.clipboard?.writeText(link).catch(() => {});
+};
 $("copy").onclick = () => navigator.clipboard.writeText(state.report.markdown);
 $("download").onclick = () => {
   const url = URL.createObjectURL(new Blob([state.report.markdown], { type: "text/markdown" }));
@@ -165,17 +178,22 @@ $("login-form").onsubmit = async (event) => {
 };
 window.onhashchange = () => location.reload();
 
-const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-if (Recognition) {
-  const recognition = new Recognition();
-  recognition.onresult = (e) => ($("input").value = `${$("input").value} ${e.results[0][0].transcript}`.trim());
-  recognition.onerror = (e) => ($("error").textContent = `Voice input failed: ${e.error}`);
-  recognition.onend = () => ($("mic").textContent = "Speak");
-  $("mic").hidden = false;
-  $("mic").onclick = () => {
-    $("mic").textContent = "Listening";
-    recognition.start();
-  };
-}
+let dictation;
+$("mic").hidden = !navigator.mediaDevices?.getUserMedia || !!viewToken;
+$("mic").onclick = async () => {
+  $("error").textContent = "";
+  try {
+    // Loaded on first use: most sessions never need the voice client.
+    dictation ??= (await import("/voice.js")).createDictation(incidentId, {
+      onText: (text) => ($("input").value = `${$("input").value} ${text}`.trim()),
+      onInterim: (text) => ($("notice").textContent = text),
+      onActive: (active) => ($("mic").textContent = active ? "Stop" : "Speak"),
+      onError: (error) => ($("error").textContent = `Voice input failed: ${error}`)
+    });
+    dictation.toggle();
+  } catch (error) {
+    $("error").textContent = `Voice input failed: ${error.message}`;
+  }
+};
 
 connect();

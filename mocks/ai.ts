@@ -48,7 +48,10 @@ export const mockAI = {
       const body = ["[mock] Noted. ", "What changed just before this?"]
         .map((response) => `data: ${JSON.stringify({ response })}\n\n`)
         .join("");
-      return new Response(body + "data: [DONE]\n\n").body;
+      const stream = new Response(body + "data: [DONE]\n\n").body!;
+      if (!last.includes("[[slow]]")) return stream;
+      await new Promise((resolve) => setTimeout(resolve, 8000));
+      return stream;
     }
     return { response: `[mock] ${input.messages![0].content.split(".")[0]}.` };
   }

@@ -1,0 +1,26 @@
+{
+  "name": "cf_ai_incident_scribe",
+  "version": "1.0.0",
+  "scripts": {
+    "test": "vitest run",
+    "dev": "wrangler dev",
+    "dev:mock": "wrangler dev -c wrangler.mock.jsonc",
+    "deploy": "wrangler deploy",
+    "types": "wrangler types",
+    "typecheck": "wrangler types && tsc"
+  },
+  "type": "module",
+  "dependencies": {
+    "agents": "^0.38.1",
+    "ai": "^7.1.22",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.13.2",
+    "@cloudflare/workers-types": "^5.20261225.1",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.12",
+    "wrangler": "^4.177.0"
+  },
+  "private": true
+}

@@ -1,0 +1,16 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "cf-ai-incident-scribe",
+  "main": "test/mock-worker.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": { "directory": "./public" },
+  "durable_objects": {
+    "bindings": [{ "name": "IncidentAgent", "class_name": "IncidentAgent" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["IncidentAgent"] }],
+  "workflows": [
+    { "name": "postmortem-workflow", "binding": "POSTMORTEM_WORKFLOW", "class_name": "PostmortemWorkflow" }
+  ],
+  "observability": { "enabled": true }
+}

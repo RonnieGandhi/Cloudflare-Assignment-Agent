@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Incident Scribe</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header>
+    <h1>Incident Scribe</h1>
+    <span id="status" role="status">Connecting</span>
+    <button id="new">New incident</button>
+    <button id="reset">Clear</button>
+  </header>
+  <main>
+    <section class="chat">
+      <div id="messages" aria-live="polite"></div>
+      <p id="error" role="alert"></p>
+      <form id="form">
+        <textarea id="input" rows="3" maxlength="4000" aria-label="Message"
+          placeholder="What is happening? e.g. 14:02 checkout API started returning 500s after a deploy"></textarea>
+        <div>
+          <button type="button" id="mic" hidden>Speak</button>
+          <button type="submit">Send</button>
+        </div>
+      </form>
+    </section>
+    <aside>
+      <h2 id="title">Untitled incident</h2>
+      <p>Severity: <strong id="severity">unknown</strong></p>
+      <h3>Timeline</h3>
+      <ul id="timeline"></ul>
+      <h3>Postmortem</h3>
+      <p id="step"></p>
+      <button id="generate">Generate postmortem</button>
+      <button id="approve" hidden>Approve</button>
+      <button id="reject" hidden>Reject</button>
+      <button id="copy" hidden>Copy markdown</button>
+      <pre id="report"></pre>
+    </aside>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>

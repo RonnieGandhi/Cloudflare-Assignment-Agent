@@ -6,57 +6,116 @@ const incidentId = location.hash.slice(1);
 
 let socket;
 let pending = null;
-let report = { markdown: "" };
+let state = null;
+
+// All model and user text is rendered with textContent, never as HTML.
+function el(tag, text, props = {}) {
+  const node = Object.assign(document.createElement(tag), props);
+  if (text) node.textContent = text;
+  return node;
+}
 
 function addMessage(role, content) {
-  const el = document.createElement("div");
-  el.className = `msg ${role}`;
-  el.textContent = content;
-  $("messages").append(el);
+  const node = el("div", content, { className: `msg ${role}` });
+  $("messages").append(node);
   $("messages").scrollTop = $("messages").scrollHeight;
-  return el;
+  return node;
 }
 
-function renderState(state) {
-  report = state.report;
+function renderState(next) {
+  state = next;
+  const { report, timeline, sources } = state;
   $("title").textContent = state.title || "Untitled incident";
   $("severity").textContent = state.severity;
+  $("resolution").textContent = state.status;
+  $("resolve").textContent = state.status === "open" ? "Mark resolved" : "Reopen";
   $("timeline").replaceChildren(
-    ...state.timeline.map((e) => {
-      const li = document.createElement("li");
-      li.textContent = e.time ? `${e.time}: ${e.description}` : e.description;
-      return li;
+    ...timeline.map((event) => {
+      const item = el("li", event.time ? `${event.time}: ${event.description}` : event.description);
+      const remove = el("button", "×", { title: "Remove this event", ariaLabel: "Remove event" });
+      remove.onclick = () => send({ type: "remove_event", id: event.id });
+      item.append(remove);
+      return item;
     })
   );
-  $("step").textContent = report.step;
+  $("sources").replaceChildren(...sources.map((s) => el("li", `${s.title} (${Math.round(s.score * 100)}% match)`)));
+  $("step").textContent = report.revision ? `${report.step} (revision ${report.revision})` : report.step;
+  $("warnings").replaceChildren(...report.warnings.map((w) => el("li", w)));
   $("report").textContent = report.markdown;
   $("generate").disabled = ["drafting", "awaiting_approval", "publishing"].includes(report.status);
-  $("approve").hidden = $("reject").hidden = report.status !== "awaiting_approval";
-  $("copy").hidden = !report.markdown;
+  $("review").hidden = report.status !== "awaiting_approval";
+  $("copy").hidden = $("download").hidden = !report.markdown;
 }
+
+let refreshTimer = null;
+// Throttled, not debounced: a steady stream of updates must not postpone the refresh.
+function refreshIncidents() {
+  refreshTimer ??= setTimeout(async () => {
+    refreshTimer = null;
+    const response = await fetch("/api/incidents");
+    if (response.status === 401) return $("login").open || $("login").showModal();
+    if (!response.ok) return;
+    $("incidents").replaceChildren(
+      ...(await response.json()).map((incident) => {
+        const link = el("a", incident.title || "Untitled incident", { href: `#${incident.id}` });
+        link.append(el("small", `${incident.severity} · ${incident.status}`));
+        if (incident.id === incidentId) link.setAttribute("aria-current", "page");
+        const item = el("li");
+        item.append(link);
+        return item;
+      })
+    );
+  }, 250);
+}
+
+const handlers = {
+  cf_agent_state: (m) => {
+    renderState(m.state);
+    refreshIncidents();
+  },
+  history: (m) => {
+    pending = null;
+    $("messages").replaceChildren();
+    for (const message of m.messages) addMessage(message.role, message.content);
+  },
+  user: (m) => {
+    addMessage("user", m.content);
+    $("thinking").hidden = false;
+  },
+  assistant: (m) => addMessage("assistant", m.content),
+  token: (m) => {
+    $("thinking").hidden = true;
+    pending ??= addMessage("assistant", "");
+    pending.textContent += m.text;
+    $("messages").scrollTop = $("messages").scrollHeight;
+  },
+  reply_end: () => {
+    pending = null;
+    $("thinking").hidden = true;
+    refreshIncidents();
+  },
+  error: (m) => {
+    $("thinking").hidden = true;
+    $("error").textContent = m.message;
+  }
+};
 
 function connect() {
   const scheme = location.protocol === "https:" ? "wss" : "ws";
   socket = new WebSocket(`${scheme}://${location.host}/agents/incident-agent/${encodeURIComponent(incidentId)}`);
-  socket.onopen = () => ($("status").textContent = "Connected");
+  socket.onopen = () => {
+    $("status").textContent = "Connected";
+    refreshIncidents();
+  };
   socket.onclose = () => {
     $("status").textContent = "Reconnecting";
-    setTimeout(connect, 1500);
+    $("thinking").hidden = true;
+    refreshIncidents(); // Shows the sign-in dialog if the cookie is missing or expired.
+    setTimeout(connect, 2000);
   };
   socket.onmessage = ({ data }) => {
     const message = JSON.parse(data);
-    if (message.type === "cf_agent_state") renderState(message.state);
-    else if (message.type === "history") {
-      pending = null;
-      $("messages").replaceChildren();
-      for (const m of message.messages) addMessage(m.role, m.content);
-    } else if (message.type === "user") addMessage("user", message.content);
-    else if (message.type === "token") {
-      pending ??= addMessage("assistant", "");
-      pending.textContent += message.text;
-      $("messages").scrollTop = $("messages").scrollHeight;
-    } else if (message.type === "reply_end") pending = null;
-    else if (message.type === "error") $("error").textContent = message.message;
+    handlers[message.type]?.(message);
   };
 }
 
@@ -82,11 +141,28 @@ $("input").onkeydown = (event) => {
   }
 };
 $("generate").onclick = () => send({ type: "postmortem" });
-$("approve").onclick = () => send({ type: "approve" });
-$("reject").onclick = () => send({ type: "reject" });
-$("reset").onclick = () => confirm("Clear this incident's memory?") && send({ type: "reset" });
+$("approve").onclick = () => send({ type: "review", decision: "approve" });
+$("reject").onclick = () => send({ type: "review", decision: "reject" });
+$("revise").onclick = () => {
+  const feedback = $("feedback").value.trim();
+  if (!feedback) return ($("error").textContent = "Say what should change.");
+  if (send({ type: "review", decision: "revise", feedback })) $("feedback").value = "";
+};
+$("resolve").onclick = () => send({ type: "set_status", status: state?.status === "open" ? "resolved" : "open" });
+$("reset").onclick = () => confirm("Delete this incident's memory?") && send({ type: "reset" });
 $("new").onclick = () => (location.hash = crypto.randomUUID());
-$("copy").onclick = () => navigator.clipboard.writeText(report.markdown);
+$("copy").onclick = () => navigator.clipboard.writeText(state.report.markdown);
+$("download").onclick = () => {
+  const url = URL.createObjectURL(new Blob([state.report.markdown], { type: "text/markdown" }));
+  el("a", "", { href: url, download: "postmortem.md" }).click();
+  URL.revokeObjectURL(url);
+};
+$("login-form").onsubmit = async (event) => {
+  event.preventDefault();
+  const response = await fetch("/api/login", { method: "POST", body: JSON.stringify({ key: $("key").value }) });
+  if (!response.ok) return ($("login-error").textContent = "Wrong access key.");
+  location.reload();
+};
 window.onhashchange = () => location.reload();
 
 const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;

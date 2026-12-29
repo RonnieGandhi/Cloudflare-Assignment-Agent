@@ -4,6 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Incident Scribe</title>
+  <link rel="icon" href="data:," />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -11,11 +12,16 @@
     <h1>Incident Scribe</h1>
     <span id="status" role="status">Connecting</span>
     <button id="new">New incident</button>
-    <button id="reset">Clear</button>
+    <button id="reset">Clear this incident</button>
   </header>
   <main>
+    <nav aria-label="Incidents">
+      <h3>Incidents</h3>
+      <ul id="incidents"></ul>
+    </nav>
     <section class="chat">
       <div id="messages" aria-live="polite"></div>
+      <p id="thinking" hidden>Thinking…</p>
       <p id="error" role="alert"></p>
       <form id="form">
         <textarea id="input" rows="3" maxlength="4000" aria-label="Message"
@@ -28,18 +34,35 @@
     </section>
     <aside>
       <h2 id="title">Untitled incident</h2>
-      <p>Severity: <strong id="severity">unknown</strong></p>
+      <p>Severity: <strong id="severity">unknown</strong> · <span id="resolution">open</span>
+        <button id="resolve">Mark resolved</button></p>
       <h3>Timeline</h3>
       <ul id="timeline"></ul>
+      <h3>Related knowledge</h3>
+      <ul id="sources"></ul>
       <h3>Postmortem</h3>
       <p id="step"></p>
+      <ul id="warnings"></ul>
       <button id="generate">Generate postmortem</button>
-      <button id="approve" hidden>Approve</button>
-      <button id="reject" hidden>Reject</button>
+      <div id="review" hidden>
+        <textarea id="feedback" rows="2" maxlength="2000" aria-label="Requested changes"
+          placeholder="Requested changes, e.g. mention that the rollback finished at 14:20"></textarea>
+        <button id="approve">Approve and publish</button>
+        <button id="revise">Request changes</button>
+        <button id="reject">Discard</button>
+      </div>
       <button id="copy" hidden>Copy markdown</button>
+      <button id="download" hidden>Download .md</button>
       <pre id="report"></pre>
     </aside>
   </main>
+  <dialog id="login">
+    <form id="login-form">
+      <label>Access key <input id="key" type="password" autocomplete="current-password" required /></label>
+      <button type="submit">Sign in</button>
+      <p id="login-error" role="alert"></p>
+    </form>
+  </dialog>
   <script src="app.js"></script>
 </body>
 </html>
